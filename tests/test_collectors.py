@@ -371,8 +371,8 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(summary["coverage_status"], "partial")
         self.assertEqual(summary["jd_filled"], 1)
         self.assertEqual(summary["risk_flagged"], 1)
-        md = self.ws / "jobs" / "shortlist.md"
-        self.assertEqual(summary["shortlist_path"], str(md))
+        md = (self.ws / "jobs" / "shortlist.md").resolve()
+        self.assertEqual(Path(summary["shortlist_path"]).resolve(), md)
         text = md.read_text(encoding="utf-8")
         self.assertIn("外包", text)
         self.assertIn(LINK, text)

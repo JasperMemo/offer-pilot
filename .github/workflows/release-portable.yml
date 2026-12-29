@@ -45,9 +45,30 @@ jobs:
       - name: Build --onedir portable bundle
         run: |
           pyinstaller --onedir ${{ matrix.noconsole }} --name OfferPilot \
+            --paths . \
+            --collect-submodules core \
+            --collect-submodules collectors \
+            --collect-submodules dashboard \
             --add-data "dashboard/static${{ matrix.sep }}dashboard/static" \
             --add-data "integrations${{ matrix.sep }}integrations" \
             scripts/launcher_gui.py
+
+      - name: Verify bundled binary & assets
+        run: |
+          python -B -c "
+          import pathlib, sys
+          if sys.platform == 'win32':
+              exe = pathlib.Path('dist/OfferPilot/OfferPilot.exe')
+              html = pathlib.Path('dist/OfferPilot/_internal/dashboard/static/index.html')
+          else:
+              exe = pathlib.Path('dist/OfferPilot.app/Contents/MacOS/OfferPilot')
+              html = pathlib.Path('dist/OfferPilot.app/Contents/Frameworks/dashboard/static/index.html')
+          assert exe.is_file(), f'Missing binary: {exe}'
+          if not html.is_file():
+              alt = list(pathlib.Path('dist').rglob('dashboard/static/index.html'))
+              assert alt, 'Missing bundled dashboard/static/index.html'
+          print('Smoke check OK:', exe)
+          "
 
       - name: Archive portable bundle (Windows)
         if: runner.os == 'Windows'
@@ -56,7 +77,7 @@ jobs:
 
       - name: Archive portable bundle (macOS)
         if: runner.os == 'macOS'
-        run: zip -r "${{ matrix.artifact }}.zip" dist/OfferPilot
+        run: ditto -c -k --sequesterRsrc --keepParent dist/OfferPilot.app "${{ matrix.artifact }}.zip"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
