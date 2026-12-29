@@ -1,6 +1,7 @@
 # OfferPilot 架构切分与抽象设计书
 
 > 目标：将真实求职实战中验证有效的协作方法与轻量工具，抽象为**零私有路径、人人可用、本地优先、人在回路**的开源求职操作系统。
+> 完整技术选型、存储与三轨接入工程契约见 [docs/TECH_SPEC.md](TECH_SPEC.md)。
 
 ## 一、核心设计原则
 
@@ -12,29 +13,32 @@
 
 ## 二、5 层模块化切分
 
-### 1. `methodology/` 与 `skills/`（方法论与多角色协作层）
-- **方法论文档**：
+### 1. `methodology/`、`skills/` 与 `integrations/`（方法论、管家单入口与跨 Harness 接入层）
+- **方法论文档（`methodology/`）**：
   - E1–E4 证据分级与事实核验规则（严防 AI 编造经历与数字）
-  - 单一事实真源与长会话收口规则
-  - 岗位评估维度与防外包/代招/高薪虚标识别清单
-  - 人机协作红线与多代理分工策略（适配 Gemini / Claude / Codex / OpenCode）
-- **7 个正交角色模板**（`skills/`）：
-  - `job-board`（总控 / 协调者）：任务簿与回执验收
-  - `job-profile`（画像与事实）：维护已证实经历与目标偏好
-  - `job-collect`（线索导入）：标准化采集/导入、去重与初筛
-  - `job-match`（JD 匹配与审单）：基于 `ready` 正文打分与风险提示
-  - `job-resume`（简历定制）：可追溯母版与岗位版定制草稿
-  - `job-distill`（知识沉淀）：领域资料蒸馏与脱稿口述复述
-  - `job-interview`（面试与复盘）：排班台账、模拟压测与面后 5 段式复盘
+  - 单一事实真源、唯一写权、JD 四态与状态机防护
+  - 岗位四维评估、覆盖完整性声明、无工具降级与防外包/代招/虚标识别清单
+  - 人机协作红线、平台合规与隐私隔离
+  - 渐进式披露、7 角色多代理协作与长会话收口协议
+  - 知识蒸馏、脱稿复述与面试 5 段式复盘闭环
+  - **求职管家单入口、自动上下文治理与跨 Harness 双向嵌套契约**
+- **双模式 Skill 套件（`skills/`）**：
+  - **默认单入口「求职管家（`skills/pilot-steward/`）」**：自带 `SOUL.md` + `AGENTS.md` + 极薄 `MEMORY.template.md`（≤80 行），面向普通用户自动管理上下文、定时沉淀与收口，后台按领域派发任务
+  - **7 个正交角色模板（`skills/job-*/`）**：`job-board`（总控）、`job-profile`（画像与事实）、`job-collect`（线索导入）、`job-match`（JD 匹配与审单）、`job-resume`（简历定制）、`job-distill`（知识沉淀）、`job-interview`（面试与复盘），配套 `_templates/` 标准回执/提案/交接快照
+- **跨 Harness 一键接入模板（`integrations/`）**：
+  - `workspace-config.template.json`（内置泛研发/产品运营/通用职能多预设模板、城市归类、OpenAI-Compatible API + `local_cli` 混搭路由与上下文治理参数）
+  - `harnesses/mcp-clients.json`、`harnesses/local-cli-presets.json` 与 `harnesses/steward-install-prompt.md`（丢给任意本地 Agent 一键安装）
 
-### 2. `core/`（核心数据引擎与 CLI）
-- 通用配置加载器（`--workspace` / `OFFER_PILOT_WORKSPACE`），彻底消除硬编码路径
+### 2. `core/`（核心数据引擎、CLI 与轻量 MCP Server）
+- 通用配置加载器（`--workspace` / `OFFER_PILOT_WORKSPACE` 读取 `workspace/config.json` 多预设配置），彻底消除硬编码路径
 - SQLite（WAL + `busy_timeout`）本地持久化存储与迁移脚本
 - 岗位别名合并（禁止仅按公司名/相似标题误合并）
 - JD 统一读写模块与 CLI（`jd get` / `jd put`，支持 `missing/partial/ready/conflict`）
 - 岗位主状态机（待决定 → 沟通中 → 准备简历 → 已发简历 → 面试中 → Offer与谈薪 → 已结束）
 - 人工待办、派生待办防复活与高风险变更确认状态机
-- 增量变更同步队列（仅同步人工确认后的改动给外部助手/管家）
+- **纯本地增量同步队列 + CLI（`sync pull` / `sync ack`，游标去重与 `MONITOR_ONLY` 只读隔离）**
+- **内置轻量 MCP Server（`offer-pilot mcp`，stdio 懒加载工具面，与 CLI 共享同一套状态机保护）**
+- **AI Provider 运行时抽象（`openai_compatible` 标准自定义 `base_url` + `local_cli` 带只读/工作区安全护栏；绝不内置破解反代）**
 
 ### 3. `dashboard/`（本地轻量求职看板）
 - **4 槽 MECE 一级导航**：
@@ -60,7 +64,15 @@
 | 阶段 | 建议 Worktree 分支 | 核心交付物 | 验收标准 |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | `main`（当前） | 仓库骨架、LICENSE、AGENTS、架构书、`privacy_guard.py` | 门禁 0 命中，远端 Private 仓同步 |
-| **Phase 1** | `feat/methodology-skills` | `methodology/` 全套通用文档 + `skills/` 7 套抽象薄 Skill | 脱敏完整、零本机路径、新用户可直接照做 |
-| **Phase 2** | `feat/core-engine` | `core/`（config 外置化、SQLite WAL、JD CLI、状态机、同步队列、单测） | 全量单测通过，支持任意 `--workspace` |
+| **Phase 1** | `feat/methodology-skills` | `methodology/`（7 篇通用规范）+ `skills/`（求职管家单入口 + 7 套薄 Skill + 模板）+ `integrations/`（跨 Harness 一键接入预设） | 脱敏完整、零本机路径、新用户可直接照做 |
+| **Phase 2** | `feat/core-engine` | `core/`（多预设 `config.json`、SQLite WAL、JD CLI、状态机、纯本地 `sync pull/ack`、`offer-pilot mcp`、Provider Runtime 抽象、单测） | 全量单测通过，支持任意 `--workspace` |
 | **Phase 3** | `feat/dashboard-oss` | `dashboard/`（Python 服务、前端瞬切、Tailwind/DaisyUI 构建脚本、安全守卫测试） | 无头浏览器 0 报错/0 CSP 违规，浅/深色正常 |
 | **Phase 4** | `feat/demo-workspace` | 合成体验库、一键启动脚本、中英文快速上手 README 与截图 | 全新环境 3 分钟内跑通 Demo |
+
+## 四、已拍板架构决策（ADR 摘要）
+
+1. **ADR-01（推进顺序）**：采用「文档与协议先行」，优先完成并验收 Phase 1（方法论、管家与 7 套薄 Skill、跨 Harness 接入契约），再进入 `core/` 与 `dashboard/` 代码实现。
+2. **ADR-02（配置外置化）**：在 `<WORKSPACE>/config.json` 内置多套通用预设模板（泛研发、产品/运营、通用职能及常见城市归类），用户可自由增删覆盖，源码零硬编码。
+3. **ADR-03（外部同步解耦）**：采用**纯本地增量队列 + CLI（`sync pull` / `sync ack`）**，并与内置轻量 `offer-pilot mcp` 共享同一套状态机内核，不绑定任何私有 Bot 或云端 Webhook。
+4. **ADR-04（跨 Harness 接入与合规边界）**：OfferPilot **绝不内置**任何逆向网页 Cookie/Session 反代能力；用户模型账号、订阅套餐与合规网关完全由用户在自己选择的 Harness 侧配置。OfferPilot 通过标准 `stdio` MCP、标准 OpenAI-Compatible API（自定义 `base_url`）与带只读/工作区安全护栏的 `local_cli` 适配器对接任意 Harness，并提供一键接入模板。
+5. **ADR-05（普通用户零门槛交互）**：引入「求职管家（`pilot-steward`）」单入口（`SOUL.md` + `AGENTS.md` + ≤80 行 `MEMORY.md`）与系统级自动上下文沉淀/收口规则，同时与 7 槽位进阶模式共享同一份 `<WORKSPACE>`。

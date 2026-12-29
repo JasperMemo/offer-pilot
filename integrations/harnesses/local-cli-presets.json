@@ -1,0 +1,42 @@
+{
+  "description": "OfferPilot 内层调度本机已授权 CLI Agent（local_cli）的预设命令模板。认证与配额由用户本机 Harness 自行管理，OfferPilot 不接触账号密码或 Cookie。",
+  "security_guardrails": {
+    "default_sandbox_policy": "workspace_readonly",
+    "allowed_cwd": "<WORKSPACE>",
+    "allow_network_write": false,
+    "allow_auto_apply": false,
+    "allow_direct_sqlite_write": false
+  },
+  "presets": {
+    "codex_cli": {
+      "label": "Codex CLI（本机已登录订阅/API）",
+      "command": ["codex", "exec", "--sandbox", "read-only", "-"],
+      "input_mode": "stdin",
+      "timeout_sec": 180
+    },
+    "claude_code": {
+      "label": "Claude Code CLI（本机已登录）",
+      "command": ["claude", "-p", "--output-format", "text"],
+      "input_mode": "stdin",
+      "timeout_sec": 180
+    },
+    "opencode_cli": {
+      "label": "OpenCode CLI（本机配置模型池）",
+      "command": ["opencode", "run"],
+      "input_mode": "stdin",
+      "timeout_sec": 180
+    },
+    "gemini_cli": {
+      "label": "Gemini CLI（本机已登录）",
+      "command": ["gemini", "-p", "-"],
+      "input_mode": "stdin",
+      "timeout_sec": 180
+    },
+    "custom_cli": {
+      "label": "自定义本地 CLI / Harness",
+      "command": ["your-agent-cli", "--non-interactive"],
+      "input_mode": "stdin",
+      "timeout_sec": 180
+    }
+  }
+}

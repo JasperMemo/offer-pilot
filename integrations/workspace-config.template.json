@@ -1,0 +1,150 @@
+{
+  "$schema": "./workspace-config.schema.json",
+  "schema_version": "1.0",
+  "profile_preset": "general_tech",
+  "interaction_mode": "pilot_steward",
+  "timezone": "Asia/Shanghai",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 19626
+  },
+  "presets": {
+    "general_tech": {
+      "label": "泛研发 / 技术岗预设",
+      "role_tracks": [
+        "后端研发",
+        "前端研发",
+        "全栈研发",
+        "AI / Agent 应用工程",
+        "数据 / 算法工程",
+        "测试 / 效能与运维"
+      ],
+      "risk_keywords": [
+        "驻场外包",
+        "人力派遣",
+        "外派甲方",
+        "长期驻外"
+      ]
+    },
+    "product_ops": {
+      "label": "产品 / 运营 / 交付预设",
+      "role_tracks": [
+        "B 端 / 企业级产品",
+        "C 端 / 增长产品",
+        "AI 产品与解决方案",
+        "项目交付 / 客户成功",
+        "业务运营 / 数据分析"
+      ],
+      "risk_keywords": [
+        "驻场外包",
+        "人力派遣",
+        "电销地推",
+        "纯提成无底薪"
+      ]
+    },
+    "general_functions": {
+      "label": "通用职能预设",
+      "role_tracks": [
+        "市场与品牌",
+        "商务与大客户",
+        "人力与组织发展",
+        "财务与法务合规",
+        "综合管理与战略"
+      ],
+      "risk_keywords": [
+        "劳务派遣",
+        "人力外包",
+        "高额押金"
+      ]
+    }
+  },
+  "city_groups": {
+    "北京": ["北京", "海淀", "朝阳", "望京", "中关村", "亦庄"],
+    "上海": ["上海", "浦东", "张江", "徐汇", "静安", "漕河泾"],
+    "深圳": ["深圳", "南山", "福田", "宝安", "科技园", "后海"],
+    "广州": ["广州", "天河", "海珠", "琶洲", "黄埔"],
+    "杭州": ["杭州", "余杭", "滨江", "西湖", "未来科技城"],
+    "成都": ["成都", "高新", "天府新区", "锦江"],
+    "远程 / 混合": ["远程", "居家办公", "Remote", "混合办公"]
+  },
+  "custom_role_tracks": [],
+  "source_labels": [
+    "manual",
+    "csv_import",
+    "markdown_import",
+    "company_careers",
+    "referral",
+    "public_board"
+  ],
+  "sync": {
+    "mode": "local_queue_cli",
+    "monitor_only_env": "OFFER_PILOT_MONITOR_ONLY"
+  },
+  "context_governance": {
+    "auto_compact_after_batch": true,
+    "soft_turn_threshold": 15,
+    "soft_job_detail_threshold": 5,
+    "memory_max_lines": 80,
+    "handbook_max_lines": 200
+  },
+  "ai_providers": {
+    "clipboard_manual": {
+      "type": "clipboard_handoff",
+      "fence_tag": "OFFER_PILOT_RESULT",
+      "require_preview_confirm": true
+    },
+    "doubao_ark_api": {
+      "type": "openai_compatible",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key_env": "ARK_API_KEY",
+      "model": "doubao-1-5-pro-32k",
+      "timeout_sec": 90
+    },
+    "deepseek_api": {
+      "type": "openai_compatible",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-chat",
+      "timeout_sec": 90
+    },
+    "qwen_bailian_api": {
+      "type": "openai_compatible",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": "DASHSCOPE_API_KEY",
+      "model": "qwen-plus",
+      "timeout_sec": 90
+    },
+    "local_ollama": {
+      "type": "openai_compatible",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "api_key_env": "",
+      "model": "qwen2.5:14b",
+      "timeout_sec": 120
+    },
+    "custom_gateway_api": {
+      "type": "openai_compatible",
+      "base_url": "http://127.0.0.1:4000/v1",
+      "api_key_env": "CUSTOM_OPENAI_API_KEY",
+      "model": "default-model",
+      "timeout_sec": 120
+    },
+    "local_codex_cli": {
+      "type": "local_cli",
+      "preset": "codex_cli",
+      "enabled": false,
+      "sandbox_policy": "workspace_readonly",
+      "allow_network_write": false,
+      "timeout_sec": 180
+    }
+  },
+  "ai_routing": {
+    "default": "deepseek_api",
+    "job_collect": "deepseek_api",
+    "job_match": "deepseek_api",
+    "job_distill": "deepseek_api",
+    "job_profile": "deepseek_api",
+    "job_resume": "deepseek_api",
+    "job_interview": "deepseek_api",
+    "job_board": "deepseek_api"
+  }
+}

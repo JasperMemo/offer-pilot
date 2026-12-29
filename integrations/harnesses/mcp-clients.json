@@ -1,0 +1,23 @@
+{
+  "description": "OfferPilot 标准 stdio MCP 接入片段（Phase 2 core 落地 offer-pilot mcp 后生效）。请将 <WORKSPACE> 替换为你的外部个人工作区目录。",
+  "mcpServers": {
+    "offer-pilot": {
+      "command": "python",
+      "args": [
+        "-m",
+        "core.mcp_server",
+        "--workspace",
+        "<WORKSPACE>"
+      ],
+      "env": {
+        "OFFER_PILOT_WORKSPACE": "<WORKSPACE>",
+        "OFFER_PILOT_MCP_LAZY": "1"
+      }
+    }
+  },
+  "notes": [
+    "OFFER_PILOT_MCP_LAZY=1 默认启用懒加载精简工具面，减少客户端常驻上下文消耗。",
+    "后台只读巡检进程应额外注入 OFFER_PILOT_MONITOR_ONLY=1，禁止在后台执行确认、投递或人工回填动作。",
+    "Codex / Claude Code / OpenCode / Cursor / Gemini CLI / DSH 等支持 stdio MCP 的客户端均可按各自配置格式填入上述 command、args 与 env。"
+  ]
+}
