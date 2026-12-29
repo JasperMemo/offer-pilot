@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="board-key" content="__BOARD_BROWSER_KEY__">
+  <meta name="board-instance" content="__BOARD_INSTANCE__">
+  <title>OfferPilot · 本地求职看板</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="container bar">
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="currentColor"/>
+          <path fill="white" d="M6 16 29 7 20 30 16 20 26 10 13 19Z"/>
+          <path fill="#93c5fd" d="m13 19 13-9-10 10-3 6Z"/>
+        </svg>
+        OfferPilot
+      </div>
+      <nav aria-label="看板导航" hidden></nav>
+      <div id="tools" class="row"></div>
+    </div>
+  </header>
+  <div class="container">
+    <div id="readonly" class="notice" hidden>只读模式 · 当前可以查看数据，写入操作已停用。</div>
+    <main>
+      <section id="welcome" class="panel wizard">
+        <p role="status">正在打开本地工作区…</p>
+      </section>
+      <section id="today" hidden></section>
+      <section id="jobs" hidden></section>
+      <section id="materials" hidden></section>
+      <section id="archive" hidden></section>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+  <div id="feedback" role="status" hidden></div>
+</body>
+</html>

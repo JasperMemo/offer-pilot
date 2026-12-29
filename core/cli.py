@@ -84,15 +84,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clip_parse = clip_sub.add_parser("parse", help="从 stdin 容错解析 AI 回复的 OFFER_PILOT_RESULT")
     p_clip_parse.add_argument("--job-id", default=None, help="期望校验的岗位主 ID（防串岗）")
 
+    # import
+    p_imp = sub.add_parser("import", help="合规导入本地岗位文件（JSON / JSONL / CSV / Markdown / 文本）")
+    p_imp.add_argument("file", help="待导入的本地文件路径")
+    p_imp.add_argument("--workspace", dest="sub_workspace", help="工作区目录")
+    p_imp.add_argument("--format", dest="fmt", choices=("json", "jsonl", "csv", "md", "markdown", "txt"), default=None)
+    p_imp.add_argument("--dry-run", action="store_true", help="只读预演去重与风险标注，不写数据库")
+    p_imp.add_argument("--no-shortlist", action="store_true", help="跳过导出 shortlist.jsonl 与 shortlist.md")
+
     # backup
     p_bak = sub.add_parser("backup", help="一致性备份 SQLite WAL 数据库与工作区明文文档")
     p_bak.add_argument("--workspace", dest="sub_workspace", help="工作区目录")
     p_bak.add_argument("--out", required=True, help="空备份目标目录")
     p_bak.add_argument("--include-secrets", action="store_true", help="是否包含 .env 密钥文件（默认排除）")
 
-    # serve (hook for Phase 3 dashboard)
-    p_serve = sub.add_parser("serve", help="启动本地轻量 Web 看板（Phase 3 交付）")
-    p_serve.add_argument("--workspace", dest="sub_workspace", help="工作区目录")
+    # serve
+    p_serve = sub.add_parser("serve", help="启动本地轻量 Web 看板（仅监听 127.0.0.1）")
+    p_serve.add_argument("--workspace", dest="sub_workspace", help="工作区目录（留空则可在网页首页冷启动引导初始化）")
     p_serve.add_argument("--port", type=int, default=None, help="覆盖监听端口（固定绑定 127.0.0.1）")
     p_serve.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
 
@@ -183,17 +191,31 @@ def main(argv: list[str] | None = None) -> int:
             _print_json(parse_result_packet(raw, expected_job_id=args.job_id))
             return 0
 
+        if args.command == "import":
+            from collectors.normalizer import import_file_to_workspace
+
+            ws = _resolve_ws(args)
+            res = import_file_to_workspace(
+                ws,
+                Path(args.file),
+                fmt=args.fmt,
+                dry_run=bool(args.dry_run),
+                write_shortlist=not bool(args.no_shortlist),
+            )
+            _print_json(res)
+            return 0
+
         if args.command == "backup":
             ws = _resolve_ws(args)
             _print_json(backup_workspace(ws, Path(args.out), include_secrets=args.include_secrets))
             return 0
 
         if args.command == "serve":
-            raise CoreError(
-                "not_implemented_yet",
-                "本地 Web 看板服务将在 Phase 3（feat/dashboard-oss）接入；当前已可使用 init / jd / sync / mcp / clipboard / backup。",
-                status_code=501,
-            )
+            from dashboard.server import run_server
+
+            raw_ws = getattr(args, "sub_workspace", None) or getattr(args, "workspace", None)
+            ws_arg = Path(raw_ws) if raw_ws else None
+            return run_server(ws_arg, port=args.port, open_browser=not bool(args.no_browser))
 
         raise CoreError("invalid_request", f"未知子命令：{args.command}")
     except CoreError as exc:
