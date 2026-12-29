@@ -1,0 +1,36 @@
+# Local-only reference notes (NEVER commit)
+LOCAL_REFERENCE.md
+*.local.md
+.env
+.env.*
+
+# Personal job search workspace & runtime data
+workspace/
+data/
+.board/
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db
+*.bak
+*.pdf
+*.docx
+*.log
+
+# Build & tool caches
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
