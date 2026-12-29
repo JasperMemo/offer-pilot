@@ -43,9 +43,9 @@ offer-pilot/
 
 - [x] **Phase 0**：仓库骨架、隐私门禁、架构切分与 Worktree 规范
 - [x] **Phase 1**：`methodology/` 方法论、`skills/` 求职管家 + 7 套薄 Skill、`integrations/` 跨 Harness 一键接入模板
-- [ ] **Phase 2**：`core/` 多预设配置引擎、SQLite WAL、JD & `sync pull/ack` CLI、轻量 MCP Server 与单测
-- [ ] **Phase 3**：`dashboard/` 脱敏抽象、Provider 运行时与离线构建管道迁移
-- [ ] **Phase 4**：`examples/demo-workspace/` 合成体验库、文档完善与公开评审
+- [x] **Phase 2**：`core/` 多预设配置引擎、SQLite WAL、JD & `sync pull/ack` CLI、轻量 MCP Server、剪贴板回环协议与全量单测
+- [ ] **Phase 3**：`dashboard/` 脱敏抽象、3 步冷启动向导、剪贴板回环 UI、Provider 设置页与离线构建管道迁移
+- [ ] **Phase 4**：`examples/demo-workspace/` 合成体验库、文档完善与 Win/Mac 免安装便携压缩包 Release
 
 ## 隐私与开源合规
 
