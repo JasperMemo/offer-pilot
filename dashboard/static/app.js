@@ -196,7 +196,7 @@ function navigate(next) {
     tab.setAttribute('aria-current', chosen ? 'page' : 'false');
     $('#' + tab.dataset.page).hidden = !chosen;
   }
-  document.title = pages[page] + ' · OfferPilot';
+  document.title = pages[page] + ' · 职引 OfferPilot';
   if (switched) window.scrollTo(0, 0);
 }
 function pageTitle(name, extra = '') {

@@ -1,4 +1,4 @@
-# OfferPilot（求职领航员）
+# 职引 · OfferPilot
 
 [English](README.en.md) · **简体中文** · [零基础完整上手指南](docs/GETTING_STARTED.md)
 

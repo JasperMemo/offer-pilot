@@ -1,4 +1,4 @@
-# OfferPilot
+# OfferPilot (职引)
 
 **English** · [简体中文](README.md) · [Getting Started Guide (CN)](docs/GETTING_STARTED.md)
 
