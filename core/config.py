@@ -37,9 +37,44 @@ WORKSPACE_SUBDIRS: tuple[str, ...] = (
     "control/proposals",
 )
 
+WORKFLOW_TIERS: dict[str, dict[str, Any]] = {
+    "lite": {
+        "label": "轻量极简档（应届 / 实习 / 单简历）",
+        "enabled_modules": {
+            "evidence_ledger": False,
+            "resume_tailoring": False,
+            "knowledge_distill": False,
+            "multi_agent_skills": False,
+            "interview_review": True,
+        },
+    },
+    "standard": {
+        "label": "标准实用档（通用社招）",
+        "enabled_modules": {
+            "evidence_ledger": True,
+            "resume_tailoring": True,
+            "knowledge_distill": False,
+            "multi_agent_skills": True,
+            "interview_review": True,
+        },
+    },
+    "pro": {
+        "label": "全功能领航档（资深 / 多 Agent 全开）",
+        "enabled_modules": {
+            "evidence_ledger": True,
+            "resume_tailoring": True,
+            "knowledge_distill": True,
+            "multi_agent_skills": True,
+            "interview_review": True,
+        },
+    },
+}
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "schema_version": "1.0",
     "profile_preset": "general_tech",
+    "workflow_tier": "standard",
+    "enabled_modules": {},
     "interaction_mode": "pilot_steward",
     "timezone": "Asia/Shanghai",
     "server": {
@@ -350,6 +385,18 @@ def save_config(workspace: Path, config: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def resolve_enabled_modules(cfg: dict[str, Any]) -> dict[str, bool]:
+    """Apply only explicit boolean overrides, leaving the preset intact."""
+    tier = WORKFLOW_TIERS.get(str(cfg.get("workflow_tier")), WORKFLOW_TIERS["standard"])
+    modules = tier["enabled_modules"].copy()
+    overrides = cfg.get("enabled_modules")
+    if isinstance(overrides, dict):
+        for name, value in overrides.items():
+            if name in modules and isinstance(value, bool):
+                modules[name] = value
+    return modules
+
+
 def active_role_tracks(config: dict[str, Any]) -> list[str]:
     preset_key = str(config.get("profile_preset") or "general_tech")
     presets = config.get("presets") or {}
@@ -381,6 +428,7 @@ def init_workspace(
     workspace: Path,
     *,
     preset: str = "general_tech",
+    tier: str = "standard",
     force_config: bool = False,
 ) -> dict[str, Any]:
     """Initialize a brand-new external OfferPilot workspace cleanly."""
@@ -389,6 +437,8 @@ def init_workspace(
     if preset not in DEFAULT_CONFIG["presets"]:
         allowed = ", ".join(sorted(DEFAULT_CONFIG["presets"]))
         raise CoreError("invalid_request", f"未知预设 `{preset}`，可选：{allowed}")
+    if tier not in WORKFLOW_TIERS:
+        raise CoreError("invalid_request", f"未知工作流档位 `{tier}`，可选：{', '.join(WORKFLOW_TIERS)}")
 
     paths = WorkspacePaths(workspace)
     paths.root.mkdir(parents=True, exist_ok=True)
@@ -398,6 +448,7 @@ def init_workspace(
     if force_config or not paths.config_file.is_file():
         cfg = copy.deepcopy(DEFAULT_CONFIG)
         cfg["profile_preset"] = preset
+        cfg["workflow_tier"] = tier
         save_config(workspace, cfg)
     else:
         cfg = load_config(workspace)
@@ -453,6 +504,7 @@ def init_workspace(
     return {
         "workspace": str(paths.root),
         "preset": cfg.get("profile_preset"),
+        "workflow_tier": cfg["workflow_tier"],
         "config": str(paths.config_file),
         "database": db_info,
     }

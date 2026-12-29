@@ -8,8 +8,9 @@ import sys
 from typing import Any
 
 from core import __version__
+from core.agent_setup import SUPPORTED_TARGETS, setup_agent_config
 from core.clipboard_protocol import build_task_packet, parse_result_packet
-from core.config import init_workspace, resolve_workspace_path
+from core.config import WORKFLOW_TIERS, init_workspace, resolve_workspace_path
 from core.db import backup_workspace
 from core.engine import OfferPilotEngine
 from core.mcp_server import OfferPilotMCPServer
@@ -41,7 +42,14 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("general_tech", "product_ops", "general_functions"),
         help="行业与方向预设模板",
     )
+    p_init.add_argument("--tier", choices=tuple(WORKFLOW_TIERS), default="standard", help="工作流档位")
     p_init.add_argument("--force-config", action="store_true", help="重置 config.json 为选定预设")
+
+    p_setup = sub.add_parser("setup-agent", allow_abbrev=False, help="预览或安装本机 Agent 的 MCP 配置")
+    p_setup.add_argument("--target", choices=SUPPORTED_TARGETS, required=True)
+    p_setup.add_argument("--workspace", dest="sub_workspace", help="工作区目录")
+    p_setup.add_argument("--config-path", type=Path, help="指定客户端配置文件路径")
+    p_setup.add_argument("--apply", action="store_true", help="备份现有配置并写入，默认仅预览")
 
     # status
     p_status = sub.add_parser("status", help="查看工作区概况、岗位统计与 AI Provider 就绪状态")
@@ -85,10 +93,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clip_parse.add_argument("--job-id", default=None, help="期望校验的岗位主 ID（防串岗）")
 
     # import
-    p_imp = sub.add_parser("import", help="合规导入本地岗位文件（JSON / JSONL / CSV / Markdown / 文本）")
+    p_imp = sub.add_parser("import", help="合规导入本地岗位文件（JSON / JSONL / CSV / XLSX / Markdown / 文本）")
     p_imp.add_argument("file", help="待导入的本地文件路径")
     p_imp.add_argument("--workspace", dest="sub_workspace", help="工作区目录")
-    p_imp.add_argument("--format", dest="fmt", choices=("json", "jsonl", "csv", "md", "markdown", "txt"), default=None)
+    p_imp.add_argument("--format", dest="fmt", choices=("json", "jsonl", "csv", "xlsx", "md", "markdown", "txt"), default=None)
     p_imp.add_argument("--dry-run", action="store_true", help="只读预演去重与风险标注，不写数据库")
     p_imp.add_argument("--no-shortlist", action="store_true", help="跳过导出 shortlist.jsonl 与 shortlist.md")
 
@@ -118,8 +126,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "init":
             ws = _resolve_ws(args)
-            res = init_workspace(ws, preset=args.preset, force_config=args.force_config)
+            res = init_workspace(ws, preset=args.preset, tier=args.tier, force_config=args.force_config)
             _print_json(res)
+            return 0
+
+        if args.command == "setup-agent":
+            _print_json(setup_agent_config(
+                args.target, _resolve_ws(args), config_path=args.config_path, apply=args.apply,
+            ))
             return 0
 
         if args.command == "status":

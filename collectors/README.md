@@ -4,7 +4,7 @@
 
 ## 准备输入
 
-文件使用 UTF-8，允许 BOM。JSONL 每行一个对象，JSON 接受数组或 `{"items": [...]}`。CSV 与 Markdown 表格支持下列字段及中文表头。Markdown 链接可写成 `[职位](https://jobs.example.test/101)`，正文内可用 `<br>` 换行。
+文本文件使用 UTF-8，允许 BOM。JSONL 每行一个对象，JSON 接受数组或 `{"items": [...]}`。TXT 按一条手动粘贴的岗位解析。Excel、CSV 与 Markdown 表格共用下列字段及中英文表头。Markdown 链接可写成 `[职位](https://jobs.example.test/101)`，正文内可用 `<br>` 换行。
 
 | 字段 | 示例表头 | 说明 |
 | --- | --- | --- |
@@ -18,6 +18,14 @@
 公司,岗位,地点,薪资,链接,渠道,职位ID
 示例科技,虚拟岗位,张江,15-45K,https://jobs.example.test/101,demo,001
 ```
+
+### Excel 招聘表
+
+高校就业中心的校招清单、公开招聘岗位表可以直接导入 `.xlsx`。解析只用 Python 标准库，无需安装 Excel 或第三方包。旧版 `.xls` 请先另存为 `.xlsx`。
+
+- 把岗位表放在第一个工作表，首个非空行用作表头。若有合并的大标题或说明，请先移除。公司列可写「公司」「单位」「招聘单位」，岗位列可写「岗位」「职位」「岗位名称」，同一字段只保留一列。
+- 可选列包括「城市」「工作地点」「待遇」「投递链接」「网址」「岗位职责」「职位描述」「来源」「备注」。空列不影响右侧字段。链接请填完整网址，职位 ID 建议设为文本。数字按存储值读取，公式只读已有缓存值。
+- 文件上限为 5 MiB，包内 XML 和关系文件解压总量上限为 16 MiB。首张表最多 5000 行，含表头与已存储的空行。超限请拆分文件。加密、损坏的工作簿会被拒绝。
 
 ## 使用
 
@@ -33,7 +41,7 @@ print(import_file_to_workspace(ws, "jobs.csv", dry_run=True))
 print(import_file_to_workspace(ws, "jobs.csv"))
 ```
 
-文件类型默认按后缀识别，可传 `fmt="jsonl"`、`"json"`、`"csv"` 或 `"md"`。手动粘贴可按行写「公司：…」「岗位：…」「JD：…」，也可用关键字参数补齐字段。
+文件类型默认按后缀识别，可传 `fmt="xlsx"`、`"jsonl"`、`"json"`、`"csv"`、`"md"` 或 `"txt"`。手动粘贴可按行写「公司：…」「岗位：…」「JD：…」，也可用关键字参数补齐字段。
 
 ```python
 from collectors.importers import parse_manual_entry
@@ -42,6 +50,19 @@ from core.config import load_config
 
 row = parse_manual_entry("https://jobs.example.test/101", company="示例科技", title="虚拟岗位")
 print(render_shortlist_markdown(normalize_and_filter([row], load_config(ws))))
+```
+
+### 上传预览与确认
+
+上传接口可把文件名和原始字节直接传给 `import_bytes_to_workspace`。文件名只用于识别格式，所有上传限 5 MiB，原文件不会保存到工作区。预览的 `preview_items` 最多返回批内去重后的前 50 条，包含清洗后的岗位摘要、城市归类、JD 状态和风险原因，省略正文与备注。汇总统计覆盖整个批次。预览不查询已有岗位，实际新增和更新数量以正式导入为准。
+
+```python
+from collectors.normalizer import import_bytes_to_workspace
+
+preview = import_bytes_to_workspace(ws, filename=filename, data=data, dry_run=True)
+print(preview["preview_items"])
+# 用户核对后，使用同一份文件内容正式导入
+result = import_bytes_to_workspace(ws, filename=filename, data=data)
 ```
 
 ## 核对结果

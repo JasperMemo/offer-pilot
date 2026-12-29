@@ -9,10 +9,10 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from collectors.importers import FIELDS, input_record, load_records_from_file, safe_link
+from collectors.importers import FIELDS, input_record, load_records_from_bytes, load_records_from_file, safe_link
 from core.config import classify_city, is_monitor_only, load_config, resolve_workspace_path
 from core.engine import OfferPilotEngine, classify_jd_body
-from core.mask import canonicalize_url, clean_text
+from core.mask import canonicalize_url, clean_text, clean_value
 from core.models import CoreError, UID_RE
 
 
@@ -20,6 +20,10 @@ _AMOUNT = r"(\d+(?:\.\d+)?)\s*([kK千万元]?)"
 _RANGE = re.compile(_AMOUNT + r"\s*[-~—–－～至到]\s*" + _AMOUNT)
 _SCALE = {"k": 1, "千": 1, "万": 10, "元": 0.001}
 _AGENCY = ("人力资源", "劳务派遣", "外包", "猎头", "代招")
+_PREVIEW_FIELDS = (
+    "company", "title", "location", "city_group", "salary_text", "channel",
+    "source_url", "jd_status", "risk_reasons",
+)
 
 
 def parse_salary_k(salary_text: str) -> tuple[float, float] | None:
@@ -190,15 +194,17 @@ def _upsert(engine: OfferPilotEngine, item: dict, summary: dict) -> None:
     item["jd_status"] = jd["status"]
 
 
-def import_file_to_workspace(
-    workspace: str | Path, file_path: str | Path, *, fmt: str | None = None,
-    dry_run: bool = False, write_shortlist: bool = True,
-) -> dict[str, Any]:
-    """Validate the whole file before writing. Dry runs never open the database."""
+def _import_root(workspace: str | Path, dry_run: bool) -> Path:
     if not dry_run and is_monitor_only():
         raise CoreError("monitor_only_blocked", "只读监控模式禁止导入，请使用 dry_run", status_code=403)
-    root = resolve_workspace_path(workspace)
-    records = load_records_from_file(file_path, fmt)
+    return resolve_workspace_path(workspace)
+
+
+def _import_records(
+    root: Path, records: list[dict[str, str]], *, dry_run: bool, write_shortlist: bool,
+    include_preview: bool = False,
+) -> dict[str, Any]:
+    """Validate the whole batch before writing. Dry runs never open the database."""
     items = normalize_and_filter(records, load_config(root))
     summary = {
         "total": len(records), "deduped": len(items), "duplicates": len(records) - len(items),
@@ -206,6 +212,10 @@ def import_file_to_workspace(
         "risk_flagged": sum(bool(item["risk_reasons"]) for item in items),
         "shortlist_path": None, "dry_run": dry_run,
     }
+    if dry_run and include_preview:
+        summary["preview_items"] = [
+            clean_value({key: item[key] for key in _PREVIEW_FIELDS}) for item in items[:50]
+        ]
     if not dry_run:
         engine = OfferPilotEngine(root, auto_init=True)
         for item in items:
@@ -217,3 +227,24 @@ def import_file_to_workspace(
         "partial" if any(item["jd_status"] != "ready" for item in items) else "complete"
     )
     return summary
+
+
+def import_file_to_workspace(
+    workspace: str | Path, file_path: str | Path, *, fmt: str | None = None,
+    dry_run: bool = False, write_shortlist: bool = True,
+) -> dict[str, Any]:
+    root = _import_root(workspace, dry_run)
+    records = load_records_from_file(file_path, fmt)
+    return _import_records(root, records, dry_run=dry_run, write_shortlist=write_shortlist)
+
+
+def import_bytes_to_workspace(
+    workspace: str | Path, *, filename: str, data: bytes, fmt: str | None = None,
+    dry_run: bool = False, write_shortlist: bool = True,
+) -> dict[str, Any]:
+    """Preview or commit an uploaded batch without saving the source file."""
+    root = _import_root(workspace, dry_run)
+    records = load_records_from_bytes(filename, data, fmt)
+    return _import_records(
+        root, records, dry_run=dry_run, write_shortlist=write_shortlist, include_preview=True,
+    )

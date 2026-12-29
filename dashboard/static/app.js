@@ -17,11 +17,13 @@ const icons = {
   close: 'M6 6l12 12M6 18 18 6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
-  plane: 'M3 10 22 2l-8 20-3-9-8-3ZM11 13 22 2',
+  upload: 'M3 15v5h18v-5M12 16V3M6 9l6-6 6 6',
+  copy: 'M9 8h12v13H9ZM15 5V3H3v13h3',
+  image: 'M3 4h18v16H3ZM3 17l6-6 4 4 3-3 5 5M17 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
   check: 'M4 12l5 5L20 6',
 };
 
-let meta, board, byId, active, archived, files;
+let meta, board, byId, active, archived;
 let page = 'today';
 const selected = new Set();
 const modal = $('#modal');
@@ -47,7 +49,9 @@ async function api(path, body) {
   const result = await response.json();
   if (!response.ok) {
     const hint = response.status === 409 ? ' 请刷新后核对。' : '';
-    throw Error((result.error?.message || '请求失败') + hint);
+    const error = Error((result.error?.message || '请求失败') + hint);
+    error.code = result.error?.code;
+    throw error;
   }
   return result;
 }
@@ -159,8 +163,10 @@ function dialogTitle(dialog, text) {
   return box('dialog-title', title, tool('close', '关闭', () => dialog.close()));
 }
 function showModal(title, ...content) {
+  modal.className = '';
   modal.replaceChildren(dialogTitle(modal, title), box('stack inset', ...content));
   modal.showModal();
+  modal.scrollTop = 0;
 }
 for (const dialog of [modal, drawer]) {
   dialog.addEventListener('close', () => {
@@ -217,7 +223,7 @@ async function loadBoard(refreshFiles = false) {
     button('同步队列 · ' + board.sync_pending_count, syncQueue, 'sync', 'sync'),
     tool('refresh', '刷新', async () => { await start(); notify('已刷新'); }),
     tool('settings', '设置', settings),
-    themeButton(), write('＋ 录入岗位', addJob, 'primary')
+    themeButton(), write('＋ 导入岗位', importJobs, 'primary')
   );
   renderToday();
   renderJobs(false);
@@ -225,13 +231,11 @@ async function loadBoard(refreshFiles = false) {
   navigate(page);
   if (refreshFiles) {
     const scan = ++fileScan;
-    files = null;
-    renderMaterials();
+    $('#materials').replaceChildren(pageTitle('materials'), hint('正在读取材料…'));
     // Keep navigation independent of the filesystem scan.
-    api('/api/resumes').then(result => {
+    api('/api/materials').then(result => {
       if (scan !== fileScan) return;
-      files = result.files;
-      renderMaterials();
+      renderMaterials(result);
     }).catch(error => {
       if (scan === fileScan) $('#materials').replaceChildren(pageTitle('materials'), hint(error.message));
     });
@@ -253,6 +257,44 @@ function presetChooser() {
   )), meta.profile_preset, preview);
   preview(control.value);
   return { control, view: box('stack', field('行业预设', control), tracks) };
+}
+
+const tiers = {
+  lite: '轻量极简档 · 应届/实习单简历',
+  standard: '标准实用档 · 通用社招',
+  pro: '全功能领航档 · 多 Agent 全开',
+};
+const modules = {
+  evidence_ledger: '经历事实核验', resume_tailoring: '岗位简历定制', knowledge_distill: '知识沉淀',
+  multi_agent_skills: '多 Agent 协作', interview_review: '面试复盘',
+};
+
+function tierChooser(customize = false) {
+  const toggles = {};
+  const description = hint('');
+  const control = select(tiers, meta.workflow_tier || 'standard', tier => update(tier));
+  control.setAttribute('aria-label', '求职复杂度');
+  const view = box('stack compact', field('求职复杂度', control), description);
+  if (customize) {
+    const switches = box('switches');
+    for (const [key, label] of Object.entries(modules)) {
+      const toggle = input('', 'checkbox');
+      toggle.setAttribute('role', 'switch');
+      toggles[key] = toggle;
+      switches.append(el('label', 'row', toggle, label));
+    }
+    view.append(switches, hint('切换档位会恢复该档默认开关。关闭模块会简化流程，已有资料仍会保留。'));
+  }
+  function update(tier, enabled = meta.workflow_tiers[tier].enabled_modules) {
+    description.textContent = {
+      lite: '默认用一份通用简历，收起事实底盘，跳过逐岗定制、知识沉淀与多 Agent 协作，保留面试复盘。',
+      standard: '默认核验经历、按岗位定制简历，开启多 Agent 协作和面试复盘。',
+      pro: '默认开启全部模块，包括将面试经验和项目复盘沉淀为知识库。',
+    }[tier];
+    for (const [key, toggle] of Object.entries(toggles)) toggle.checked = enabled[key];
+  }
+  update(control.value, meta.enabled_modules);
+  return { control, view, values: () => Object.fromEntries(Object.entries(toggles).map(([k, t]) => [k, t.checked])) };
 }
 
 const modes = {
@@ -280,6 +322,7 @@ function onboarding() {
   $('#tools').replaceChildren(themeButton());
   const path = input(meta.workspace_configured ? '留空使用启动时指定的目录' : '粘贴本机目录的完整路径');
   const preset = presetChooser();
+  const tier = tierChooser();
   const provider = providerFields();
   const mode = select(modes, 'clipboard', value => { provider.view.hidden = value !== 'api'; });
   provider.view.hidden = true;
@@ -287,7 +330,7 @@ function onboarding() {
   async function finish(action) {
     const data = { action, workspace: path.value.trim() };
     if (action === 'init') {
-      Object.assign(data, { preset: preset.control.value, provider_mode: mode.value });
+      Object.assign(data, { preset: preset.control.value, workflow_tier: tier.control.value, provider_mode: mode.value });
       if (mode.value === 'api') {
         const service = provider.value();
         if (!service) throw Error('请先配置 API 服务');
@@ -301,8 +344,8 @@ function onboarding() {
   }
 
   function step(index) {
-    const titles = ['选择工作区', '选择岗位方向', '选择 AI 接入方式'];
-    const steps = box('steps', ...['工作区', '行业预设', 'AI 接入'].map((label, i) =>
+    const titles = ['选择工作区', '选择方向与求职复杂度', '选择 AI 接入方式'];
+    const steps = box('steps', ...['工作区', '求职偏好', 'AI 接入'].map((label, i) =>
       box(i <= index ? 'on' : '', el('span', '', i < index ? icon('check') : String(i + 1)), label)));
     const checkPath = () => {
       if (!path.value.trim() && !meta.workspace_configured) {
@@ -314,7 +357,7 @@ function onboarding() {
       [hint('请使用代码仓库以外的本机目录。简历、岗位和个人资料都保存在你的工作区。'),
         field('工作区路径', path),
         write('打开已有工作区', () => { checkPath(); return finish('switch'); }, 'link')],
-      [hint('选择最接近目标岗位的预设，稍后可在设置中调整。'), preset.view],
+      [hint('行业和档位都可以在设置中调整。'), preset.view, tier.view],
       [hint('你可以先用剪贴板，把任务包手动交给网页 AI。'), field('接入方式', mode), provider.view],
     ];
     const next = write(index === 2 ? '进入看板' : '下一步 →', () => {
@@ -322,35 +365,64 @@ function onboarding() {
       if (index < 2) step(index + 1);
       else return finish('init');
     }, 'primary');
-    welcome.replaceChildren(steps, box('flight', icon('plane')), el('h1', '', titles[index]),
+    welcome.replaceChildren(steps, index === 1 ? '' : box('flight', $('.brand img').cloneNode()), el('h1', '', titles[index]),
       ...content[index], spread(index ? button('上一步', () => step(index - 1)) : hint('新建工作区'), next));
   }
   step(0);
 }
 
+function copyCard(title, text, selector = '') {
+  const output = area('', text, 5);
+  output.readOnly = true;
+  output.hidden = true;
+  output.setAttribute('aria-label', title);
+  const toggle = button(title, () => { output.hidden = !output.hidden; }, 'plain', 'materials');
+  const action = button('复制', () => copy(output.value, output, false), 'soft', 'copy');
+  action.setAttribute('aria-label', '复制' + title);
+  if (selector) selector.addEventListener('change', () => { output.value = meta.agent_bundle.cli_commands[selector.value]; });
+  return box('copy-card stack compact', spread(toggle, row(selector, action)), output);
+}
+
+function agentPanel() {
+  const bundle = meta.agent_bundle;
+  if (!bundle) return box('notice', '暂无接入配置。请在已初始化的工作区中刷新看板。');
+  const commands = bundle.cli_commands;
+  const target = select(options(Object.keys(commands)));
+  target.setAttribute('aria-label', '本地 Agent 客户端');
+  return box('stack compact', el('h3', '', '接入本地 Agent（已自动填入当前工作区路径）'),
+    hint('点击名称可查看内容。配置包含本地路径，仅交给可信客户端。'),
+    copyCard('求职管家安装提示词', bundle.steward_install_prompt),
+    copyCard('MCP 配置 · JSON', bundle.mcp_json_snippet),
+    copyCard('Codex 配置 · TOML', bundle.codex_toml_snippet),
+    copyCard('OpenCode 配置 · JSON', bundle.opencode_snippet),
+    copyCard('offer-pilot setup-agent', commands[target.value], target),
+    hint('命令需在本地手动执行。去掉 --apply 可先预览配置变更。'));
+}
+
 function settings() {
   const preset = presetChooser();
+  const tier = tierChooser(true);
   const provider = providerFields();
   const status = box('list', ...meta.providers.map(p =>
     spread(box('', el('strong', '', p.name), hint([p.model, p.api_key_masked].filter(Boolean).join(' · '))),
       pill(p.ready ? '可用' : '未就绪', p.ready ? 'ready' : ''))));
-  const snippet = JSON.stringify({
-    mcpServers: { 'offer-pilot': { command: 'offer-pilot', args: ['mcp', '--workspace', '<WORKSPACE>'] } }
-  }, null, 2);
-  const mcp = el('details', '', el('summary', '', '本地 Agent · MCP stdio 配置'),
-    hint('将 <WORKSPACE> 替换为工作区路径，注意转义反斜杠。'), el('pre', '', snippet));
-  const save = async () => {
-    const data = { config: { profile_preset: preset.control.value } };
+  const save = () => saveModal(async () => {
+    const data = { config: {
+      profile_preset: preset.control.value, workflow_tier: tier.control.value, enabled_modules: tier.values(),
+    } };
     if (provider.key.value.trim()) data.secrets = { [provider.value().api_key_env]: provider.key.value.trim() };
     meta = await api('/api/settings', data);
     provider.key.value = '';
     modal.close();
-    await loadBoard();
+    await loadBoard(true);
     notify('设置已保存');
-  };
-  showModal('设置', form('保存设置', save, preset.view, mcp, el('h3', '', '服务状态'),
-    hint('当前接入方式 · ' + modes[meta.provider_mode]), status,
-    provider.value() ? provider.view : '', hint('新密钥仅写入工作区 .env，服务路由保持不变。')));
+  });
+  showModal('设置', form('保存设置', save, preset.view,
+    box('stack section', el('h3', '', '求职复杂度与模块开关'), tier.view),
+    el('details', 'section', el('summary', '', 'AI 服务与密钥 · ' + modes[meta.provider_mode]),
+      box('stack', status, provider.value() ? provider.view : '', hint('新密钥仅写入工作区 .env，服务路由保持不变。')))),
+    box('section', agentPanel()));
+  modal.className = 'wide';
 }
 
 function safeUrl(value) {
@@ -361,7 +433,241 @@ function safeUrl(value) {
   } catch { return false; }
 }
 
+function importJobs() {
+  const tabs = box('import-tabs');
+  const views = [batchImport(), addJob(), screenshotImport(), channels()];
+  function activate(index) {
+    views.forEach((view, i) => {
+      view.hidden = i !== index;
+      tabs.children[i].setAttribute('aria-pressed', String(i === index));
+    });
+    modal.scrollTop = 0;
+  }
+  ['表格批量导入', '单条链接 / 粘贴', '岗位截图转录', '合规通道与接 Agent'].forEach((name, i) => {
+    tabs.append(button(name, () => activate(i), 'quiet'));
+  });
+  activate(0);
+  showModal('导入岗位', tabs, ...views);
+  modal.className = 'wide import';
+}
+
+function channels() {
+  const boundaries = meta.agent_bundle?.compliance_boundaries;
+  const card = (name, type, items) => box('boundary ' + type, el('h3', '', name),
+    el('ul', '', ...items.map(text => el('li', '', text))));
+  return box('stack', boundaries ? box('pair',
+    card('可用通道', 'ready', boundaries.green), card('禁止操作', 'conflict', boundaries.red)) : '',
+    agentPanel());
+}
+
+function readFile(file, maxMB = 5) {
+  if (file.size > maxMB * 1024 * 1024) throw Error('请将文件缩小至 ' + maxMB + ' MB 以内');
+  if (!file.size) throw Error('文件为空，请重新选择');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('error', () => reject(Error('无法读取文件，请重新选择')));
+    reader.addEventListener('load', () => resolve(reader.result.split(',')[1]));
+    reader.readAsDataURL(file);
+  });
+}
+
+function filePicker(accept, choose) {
+  const picker = input('', 'file');
+  picker.accept = accept;
+  picker.hidden = true;
+  picker.addEventListener('change', () => {
+    const [file] = picker.files;
+    picker.value = '';
+    if (file) run(() => choose(file));
+  });
+  return picker;
+}
+
+function dropzone(title, subtitle, accept, choose, symbol) {
+  const picker = filePicker(accept, choose);
+  const trigger = button(box('description', el('strong', '', title), hint(subtitle)), () => picker.click(), 'dropzone', symbol);
+  trigger.addEventListener('dragover', event => {
+    event.preventDefault();
+    trigger.classList.add('over');
+  });
+  trigger.addEventListener('dragleave', () => trigger.classList.remove('over'));
+  trigger.addEventListener('drop', event => {
+    event.preventDefault();
+    trigger.classList.remove('over');
+    const files = event.dataTransfer.files;
+    if (files.length === 1) run(() => choose(files[0]));
+    else notify('一次请选择一个文件', true);
+  });
+  return box('', picker, trigger);
+}
+
+async function saveModal(action) {
+  const preventClose = event => event.preventDefault();
+  modal.addEventListener('cancel', preventClose);
+  modal.inert = true;
+  try {
+    await action();
+  } finally {
+    modal.inert = false;
+    modal.removeEventListener('cancel', preventClose);
+  }
+}
+
+async function finishImport(message) {
+  modal.close();
+  try {
+    await loadBoard();
+    notify(message);
+  } catch (error) {
+    notify(message + '。刷新失败，请手动刷新。' + error.message, true);
+  }
+}
+
+function batchImport() {
+  const preview = box('stack result');
+  const formats = '.xlsx,.csv,.md,.markdown,.json,.jsonl,.txt';
+  let revision = 0;
+  async function choose(file) {
+    const id = ++revision;
+    preview.replaceChildren(hint('正在解析 ' + file.name + '…'));
+    try {
+      if (!formats.split(',').some(ext => file.name.toLowerCase().endsWith(ext))) throw Error('请选择支持的表格或文本文件');
+      const payload = { filename: file.name, content_base64: await readFile(file) };
+      const result = await api('/api/import/preview', payload);
+      if (id !== revision || !preview.isConnected) return;
+      const { total, deduped, risk_flagged, preview_items } = result;
+      const table = el('table', 'import-table',
+        el('thead', '', el('tr', '', ...['岗位 / 公司', '地点 / 薪资', '渠道', 'JD', '风险提示'].map(t => el('th', '', t)))));
+      const rows = el('tbody');
+      for (const item of preview_items) {
+        const risks = item.risk_reasons || [];
+        rows.append(el('tr', '',
+          el('td', '', el('strong', '', item.title), hint(item.company)),
+          el('td', '', item.location || item.city_group || '—', hint(item.salary_text || '')),
+          el('td', '', item.channel || '—'), el('td', '', jdPill(item.jd_status)),
+          el('td', '', risks.length ? row(...risks.map(text => pill(text, 'gold'))) : '—')));
+      }
+      table.append(rows);
+      const commit = write('确认批量入库', () => saveModal(async () => {
+        const saved = await api('/api/import/commit', payload);
+        await finishImport('新增 ' + saved.created + ' 条 · 更新 ' + saved.updated + ' 条 · JD 冲突 ' + saved.jd_conflicts + ' 条');
+      }), 'primary');
+      if (!deduped) commit.disabled = true;
+      preview.replaceChildren(hint(file.name),
+        spread(el('strong', '', '共 ' + total + ' 条 · 去重后 ' + deduped + ' 条 · 风险提示 ' + risk_flagged + ' 条'),
+          pill('预览 ' + preview_items.length + ' 条', risk_flagged ? 'gold' : 'ready')),
+        box('table-scroll', table), spread(hint('确认后导入全部去重结果，风险岗位也会保留。'), commit));
+    } catch (error) {
+      if (id === revision) preview.replaceChildren(box('notice', error.message));
+    }
+  }
+  return box('stack', dropzone('拖入文件，或点击选择', 'Excel (.xlsx) / CSV / Markdown / JSON / JSONL / TXT · 最大 5 MB',
+    formats, choose, 'upload'), hint('从获准使用的职位表开始。先预览去重结果和风险提示，再确认入库。'), preview);
+}
+
+function screenshotImport() {
+  const prompt = area('', '', 5);
+  prompt.hidden = prompt.readOnly = true;
+  prompt.setAttribute('aria-label', '转录提示词');
+  const raw = area('粘贴完整回复，包括 job_import_v1 结果代码块', '', 4);
+  const thumbnail = box('row result');
+  const preview = box('stack result');
+  const recognize = button('用已配视觉 API 直接识别', () => {
+    if (!image) throw Error('请先选择截图');
+    return parse('/api/import/screenshot-recognize', image);
+  }, 'soft', 'image');
+  recognize.disabled = true;
+  let image, imageId = 0, revision = 0;
+  function reset() {
+    revision++;
+    preview.replaceChildren();
+  }
+  raw.addEventListener('input', reset);
+  async function choose(file) {
+    const id = ++imageId;
+    reset();
+    image = null;
+    recognize.disabled = true;
+    thumbnail.replaceChildren(hint('正在读取图片…'));
+    try {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw Error('请选择 PNG、JPEG 或 WebP 截图');
+      const image_base64 = await readFile(file, 4);
+      // Decode locally without loading a data URI through img-src.
+      const bitmap = await createImageBitmap(file);
+      try {
+        if (id !== imageId || !thumbnail.isConnected) return;
+        const canvas = el('canvas');
+        const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        canvas.setAttribute('aria-label', '截图预览');
+        thumbnail.replaceChildren(canvas, box('description', file.name, hint('仅本地预览 · ' + size(file.size))));
+        image = { image_base64, mime_type: file.type };
+        recognize.disabled = false;
+      } finally {
+        bitmap.close();
+      }
+    } catch (error) {
+      if (id === imageId) thumbnail.replaceChildren(box('notice', error.message));
+    }
+  }
+  async function parse(path, payload) {
+    const id = ++revision;
+    preview.replaceChildren(hint('正在生成岗位预览…'));
+    try {
+      const { ok, schema, data, warnings } = await api(path, payload);
+      if (id !== revision || !preview.isConnected) return;
+      if (!ok || schema !== 'job_import_v1') throw Error('请核对回复是否包含完整的岗位转录结果。');
+      const apply = write('确认入库', () => saveModal(async () => {
+        const saved = await api('/api/import/screenshot-apply', { data, confirmed: true });
+        await finishImport((saved.created ? '已导入' : '已匹配已有岗位') + ' · ' + saved.job.title +
+          (saved.jd?.status === 'conflict' ? ' · 请核对 JD 冲突' : ''));
+      }), 'primary');
+      preview.replaceChildren(box('preview stack compact',
+        spread(el('h3', '', data.title), pill('待核对', 'gold')),
+        el('strong', '', data.company), hint([data.location || '地点待核实', data.salary_text || '薪资待核实',
+          data.channel, data.role_track].filter(Boolean).join(' · ')),
+        data.source_url ? hint(data.source_url) : '',
+        data.jd_body ? el('pre', '', data.jd_body) : hint('未提供 JD 正文'),
+        data.notes ? hint(data.notes) : '', data.risk ? box('notice', '风险提示 · ' + data.risk) : hint('未标注风险'),
+        ...warnings.map(text => box('notice', text)), spread(hint('请对照截图核实内容，确认后写入工作区。'), apply)));
+      if (!view.hidden) preview.scrollIntoView({ block: 'nearest' });
+    } catch (error) {
+      if (id === revision) {
+        preview.replaceChildren(box('notice', error.code === 'missing_api_key'
+          ? '当前视觉服务未配置密钥。可在设置中检查 AI 服务与密钥，或复制转录提示词，使用网页 AI 回复。'
+          : error.message));
+        if (!view.hidden) preview.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+  const getPrompt = button('复制转录提示词去豆包 / Kimi', async () => {
+    const result = await api('/api/import/screenshot-prompt', {});
+    if (prompt.isConnected && !view.hidden) await copy(result.prompt, prompt);
+  }, '', 'copy');
+  const view = box('stack',
+    dropzone('点击、拖入或按 Ctrl+V 粘贴截图', 'PNG / JPEG / WebP · 最大 4 MB',
+      'image/png,image/jpeg,image/webp', choose, 'image'), thumbnail,
+    row(getPrompt, recognize),
+    hint('网页 AI 需手动附上截图。点击直接识别将把截图发给已配置的服务，请先遮盖个人信息。'), prompt,
+    field('网页 AI 回复', raw),
+    row(button('解析预览', () => parse('/api/import/screenshot-parse', { raw_text: raw.value }), 'soft')), preview);
+  function paste(event) {
+    if (!modal.open || !view.isConnected || view.hidden || modal.inert) return;
+    const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    run(() => choose(file));
+  }
+  document.addEventListener('paste', paste);
+  modal.addEventListener('close', () => document.removeEventListener('paste', paste), { once: true });
+  return view;
+}
+
 function addJob() {
+  const body = area('粘贴岗位职责与任职要求，已有完整 JD 时保留原文供核对', '', 4);
+  body.maxLength = 50000;
   const fields = {
     company: input('公司名称'), title: input('岗位名称'), source_url: input('原站岗位链接', 'url'),
     channel: select(options(meta.source_labels)), location: input('城市或区域'),
@@ -369,29 +675,48 @@ function addJob() {
     notes: area('记录待核实的信息', '', 3),
   };
   fields.company.required = fields.title.required = true;
-  const save = async () => {
+  const save = () => saveModal(async () => {
     const data = Object.fromEntries(Object.entries(fields).map(([key, node]) => [key, node.value.trim()]));
     if (data.source_url && !safeUrl(data.source_url)) throw Error('请输入不含账号和密码的 HTTP 或 HTTPS 链接');
     const { job, created } = await command({ op: 'upsert_job', ...data });
+    let message = created ? '已录入岗位' : '已找到已有岗位';
+    let unsaved = false;
+    if (body.value.trim()) {
+      try {
+        const { jd } = await api('/api/board/' + encodeURIComponent(job.id));
+        const saved = await command({ op: 'save_jd', job_id: job.id, revision: jd.revision,
+          body: body.value, source: 'user', replace: false });
+        if (saved.status === 'conflict') message += ' · 请核对 JD 冲突';
+        else if (saved.revision === jd.revision && saved.body.trim() !== body.value.trim()) unsaved = true;
+      } catch { unsaved = true; }
+    }
     modal.close();
     await loadBoard();
     await openJob(job.id);
-    notify(created ? '已录入岗位' : '已找到已有岗位');
-  };
-  showModal('录入岗位', form('保存岗位', save,
+    if (unsaved && current?.id === job.id && current.editor) {
+      const editor = current.editor.querySelector('textarea');
+      editor.value = body.value;
+      editor.dispatchEvent(new Event('input'));
+      editor.focus();
+      notify(message + '，JD 未写入，请核对编辑框后再保存。', true);
+    } else notify(message);
+  });
+  return form('保存岗位', save,
     box('pair', field('公司 *', fields.company), field('岗位 *', fields.title)),
     field('来源链接', fields.source_url),
     box('pair', field('工作地点', fields.location), field('薪资', fields.salary_text),
-      field('岗位方向', fields.role_track), field('来源渠道', fields.channel)), field('备注', fields.notes)));
+      field('岗位方向', fields.role_track), field('来源渠道', fields.channel)),
+    field('岗位描述 · JD（选填）', body), field('备注', fields.notes));
 }
 
-async function copy(text, output) {
+async function copy(text, output, reveal = true) {
   output.value = text;
-  output.hidden = false;
+  if (reveal) output.hidden = false;
   try {
     await navigator.clipboard.writeText(text);
     notify('已复制到剪贴板');
   } catch {
+    output.hidden = false;
     output.select();
     notify('请选择并手动复制文本');
   }
@@ -446,27 +771,34 @@ function renderToday() {
   const focus = active.filter(job => job.focused);
   const panel = (name, items, content, aside = '') => box('panel',
     box('panel-head', row(el('h2', '', name), pill(String(items.length))), aside), content);
-  const tasks = box('stack',
+  const tasks = box(urgent.length ? 'home' : 'stack',
     urgent.length ? panel('优先确认', urgent, box('list', ...urgent.map(t => todoCard(t)))) : '',
     panel('待办事项', normal, normal.length ? box('list', ...normal.map(t => todoCard(t))) :
       empty('check', '暂无待办', '打开岗位详情，为下一步行动添加提醒。')));
-  const stars = panel('重点关注', focus, focus.length ?
-    box('list', ...focus.map(job => spread(
-      button(box('description', el('strong', '', job.title), hint(job.company)), () => openJob(job.id), 'plain'),
-      statePill(job)))) :
-    empty('star', '暂无重点岗位', '在岗位列表中点亮星标，方便集中跟进。'),
-    button('查看全部', () => navigate('jobs'), 'link forward', 'arrow'));
-  $('#today').replaceChildren(pageTitle('today', box('row muted', icon('calendar'), date)), pulse, box('home', tasks, stars));
+  const showFocused = () => {
+    Object.assign(jobsFilter, { slice: 'focused', search: '', state: '', city_group: '', role_track: '', jd_status: '', page: 1 });
+    selected.clear();
+    renderJobs(false);
+    navigate('jobs');
+  };
+  const stars = el('details', 'panel fold', el('summary', '', '重点关注 ', pill(String(focus.length), 'gold')),
+    focus.length ? box('focus-grid', ...focus.slice(0, 3).map(job =>
+      button(box('description', el('strong', '', job.title), hint(job.company), statePill(job)),
+        () => openJob(job.id), 'focus-card', 'star'))) : hint('在岗位列表中点亮星标，方便集中跟进。'),
+    button('前往全部岗位查看全部 →', showFocused, 'link'));
+  stars.open = Boolean($('#today .fold')?.open);
+  $('#today').replaceChildren(pageTitle('today', box('row muted', icon('calendar'), date)), pulse, box('stack', tasks, stars));
 }
 
 const slices = { all: '全部活跃', discover: '待筛推荐', focused: '重点关注', late: '面试与Offer' };
 const jobsFilter = { slice: 'all', search: '', state: '', city_group: '', role_track: '', jd_status: '', page: 1 };
 const archiveFilter = { search: '', page: 1 };
 const pageSize = 40;
-function segment(job) {
-  if (job.state === '面试中' || job.state === 'Offer与谈薪') return 'late';
-  if (job.focused) return 'focused';
-  return job.discover ? 'discover' : 'all';
+function inSlice(job, slice) {
+  if (slice === 'focused') return job.focused;
+  const late = job.state === '面试中' || job.state === 'Offer与谈薪';
+  if (slice === 'late') return late;
+  return slice === 'all' || (job.discover && !job.focused && !late);
 }
 
 function renderJobs(archive) {
@@ -524,7 +856,7 @@ function renderJobs(archive) {
   function update() {
     const query = f.search.trim().toLowerCase();
     const filtered = source.filter(job =>
-      (archive || ((f.slice === 'all' || segment(job) === f.slice) &&
+      (archive || (inSlice(job, f.slice) &&
         ['state', 'city_group', 'role_track', 'jd_status'].every(key => !f[key] || f[key] === job[key]))) &&
       (!query || job.search_text.toLowerCase().includes(query)));
     for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.slice === f.slice));
@@ -553,7 +885,7 @@ function renderJobs(archive) {
     list.replaceChildren();
     if (!shown.length) {
       list.append(empty(archive ? 'archive' : 'jobs', source.length ? '没有符合条件的岗位' : '暂无岗位',
-        source.length ? '试试其他关键词或筛选条件。' : archive ? '已结束的岗位会保留在这里。' : '点击「录入岗位」开始记录。'));
+        source.length ? '试试其他关键词或筛选条件。' : archive ? '已结束的岗位会保留在这里。' : '点击「导入岗位」开始记录。'));
     } else {
       const grid = (...cells) => box('job-row' + (canSelect ? ' selectable' : ''), ...cells);
       const headings = grid(canSelect ? all : '', '岗位 / 公司', '工作地点 / 薪资', '进度', '岗位描述', '操作');
@@ -608,15 +940,136 @@ async function batchChange(action) {
   }
 }
 
-function renderMaterials() {
-  const evidence = box('panel stack inset', el('h2', '', '材料核验 · E1–E4'),
-    hint('E1 官方文书核对任职和时间线。E2 一手工作产物支撑项目职责和数字。'),
-    hint('E3 自述材料仅用于梳理方向和措辞。E4 口头回忆待核实后再使用。'));
-  const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-  const content = !files ? hint('正在读取材料…') : files.length ?
-    box('panel list', ...files.map(file => spread(row(icon('materials'), file.path), hint(size(file.size))))) :
-    box('panel', empty('materials', '暂无材料', '将文件放入工作区的 resumes 目录，然后刷新。'));
-  $('#materials').replaceChildren(pageTitle('materials', pill('只读')), box('stack', evidence, content));
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+
+function factsCard(profile) {
+  const confirmed = profile.status === 'confirmed';
+  const status = pill(confirmed ? '已解冻 · confirmed' : '待核验', confirmed ? 'ready' : 'gold');
+  const verified = '已核验 E1/E2 事实 · ' + profile.verified_count + ' / ' + profile.fact_count + ' 条';
+  const prompt = area('', '请帮我核验求职经历。仅使用我授权提供的脱敏材料，逐项核对任职时间、项目职责、结果和数字。' +
+    '按 E1 官方文书、E2 一手工作产物、E3 自述、E4 口头回忆分级，列出每条事实的依据、冲突和待确认问题。' +
+    '不要补造数字。仅将有 E1/E2 证据且经我确认的事实用于简历，修改资料前请向我确认。', 5);
+  prompt.readOnly = prompt.hidden = true;
+  prompt.setAttribute('aria-label', '经历核验提示词');
+  const content = box('stack compact',
+    spread(row(el('strong', '', verified), profile.candidate_alias || ''),
+      button('复制经历核验提示词给管家/豆包', () => copy(prompt.value, prompt, false), 'soft', 'copy')),
+    profile.summary ? hint(profile.summary) : '',
+    hint('E1 官方文书与 E2 一手工作产物可支持核验。E3 自述与 E4 口头回忆需要补充证据。'),
+    hint(profile.path || meta.workspace + '/profile/'), prompt);
+  const title = '个人事实底盘';
+  if (!meta.enabled_modules.evidence_ledger) {
+    return el('details', 'panel fold', el('summary', '', title + ' ', status), content);
+  }
+  return box('panel stack inset facts', row(el('h2', '', title), status), content);
+}
+
+function resumeEditor(save) {
+  const name = input('通用母版.md');
+  const content = area('用 Markdown 记录求职方向、已核实的经历和技能。', '', 11);
+  content.required = true;
+  const target = select({ '': '不关联岗位' });
+  for (const job of active) target.add(new Option(job.company + ' · ' + job.title, job.id));
+  const destination = hint('');
+  function filename() {
+    const base = name.value.trim() || (target.value ? '定制草稿' : '通用母版');
+    return (target.value ? target.value + '__' : '') + base + (/\.(md|txt)$/i.test(base) ? '' : '.md');
+  }
+  function update() {
+    name.placeholder = target.value ? '定制草稿.md' : '通用母版.md';
+    destination.textContent = '保存至 resumes/' + filename();
+  }
+  target.addEventListener('change', update);
+  name.addEventListener('input', update);
+  update();
+  showModal('新建 Markdown 简历', form('保存简历', () => {
+    if (!content.value.trim()) throw Error('请填写简历正文');
+    return saveModal(() => save({ filename: filename(), content: content.value }));
+  }, box('pair', field('文件名', name), field('关联岗位（选填）', target)), destination,
+  hint('文件名含「通用」「母版」或 master 时归为母版。定制草稿可使用岗位编号前缀关联岗位。'),
+  field('简历正文', content)));
+  modal.className = 'wide';
+}
+
+function renderMaterials(materials) {
+  const { profile, master_resumes, tailored_resumes, drafts, resumes_dir } = materials;
+  const reader = box('panel stack inset reader');
+  reader.hidden = true;
+  let reading = 0;
+  async function preview(file, copyNow = false) {
+    const id = ++reading;
+    const fullPath = resumes_dir + (resumes_dir.includes('\\') ? '\\' + file.path.replaceAll('/', '\\') : '/' + file.path);
+    const close = tool('close', '关闭预览', () => { reader.hidden = true; reading++; reader.replaceChildren(); });
+    const actions = row(close);
+    reader.hidden = false;
+    reader.replaceChildren(spread(el('h3', '', file.name), actions), hint(size(file.size) + ' · ' + fullPath));
+    if (!copyNow) reader.scrollIntoView({ block: 'nearest' });
+    if (!file.previewable) {
+      reader.append(hint('请在本地工作区按上述路径打开此文件。'));
+      return;
+    }
+    const loading = hint('正在读取正文…');
+    reader.append(loading);
+    try {
+      const result = await api('/api/materials/preview?path=' + encodeURIComponent(file.path));
+      if (id !== reading || !reader.isConnected) return;
+      if (!result.previewable) throw Error('请在本地工作区打开此文件。');
+      const text = area('', result.content, 12);
+      text.readOnly = true;
+      text.setAttribute('aria-label', '材料正文');
+      loading.replaceWith(text);
+      const copyText = () => copy(text.value, text);
+      actions.prepend(button('一键复制全文', copyText, 'soft', 'copy'));
+      if (copyNow) await copyText();
+      else reader.scrollIntoView({ block: 'nearest' });
+    } catch (error) {
+      loading.replaceWith(box('notice', error.message));
+      if (copyNow && id === reading) notify(error.message, true);
+    }
+  }
+
+  function group(title, files, emptyText) {
+    const list = box('material-list');
+    for (const file of files) {
+      const job = byId.get(file.job_id || file.name.split('__')[0]);
+      const location = file.path === file.name ? file.name.split('.').pop().toUpperCase() : file.path;
+      const description = box('description', el('strong', '', file.name), hint(size(file.size) + ' · ' + location));
+      const item = spread(button(description, () => preview(file), 'plain', 'materials'));
+      if (files === tailored_resumes && job) {
+        item.append(button(job.company + ' · ' + job.title, () => openJob(job.id), 'link'));
+      }
+      if (files === drafts && file.previewable) item.append(button('复制全文', () => preview(file, true), 'soft', 'copy'));
+      list.append(item);
+    }
+    if (!files.length) list.append(hint(emptyText));
+    return box('stack compact', row(el('h3', '', title), pill(String(files.length))), list);
+  }
+
+  async function save(payload) {
+    const existing = materials.all_files.some(f => f.path.toLowerCase() === payload.filename.toLowerCase());
+    if (existing && !confirm('确认覆盖工作区中的 ' + payload.filename + '？')) return;
+    const result = await api('/api/materials/save', payload);
+    if (modal.open) modal.close();
+    fileScan++;
+    renderMaterials(result.materials);
+    notify('已保存 ' + payload.filename);
+  }
+  const picker = filePicker('.md,.txt,.pdf', async file => {
+    if (meta.monitor_only) return;
+    if (!/\.(md|txt|pdf)$/i.test(file.name)) throw Error('请上传 Markdown、TXT 或 PDF 文件');
+    await whileSaving(async () => save({ filename: file.name, content_base64: await readFile(file) }));
+  });
+  const actions = row(write('＋ 新建 Markdown 简历', () => resumeEditor(save), 'primary'),
+    write('上传本地简历（.md / .txt / .pdf）', () => picker.click()), picker);
+  const resumes = box('panel stack inset', spread(el('h2', '', '通用母版与岗位定制包'), actions),
+    hint('文件名含「通用」「母版」或 master 的简历归入母版。点击文件可预览正文或查看本地路径。'),
+    box('pair', group('通用母版', master_resumes, '新建或上传一份通用简历。'),
+      group('岗位定制包 · 草稿 prepared / 关联岗位', tailored_resumes, '暂无定制草稿。')));
+  const greetings = box('panel stack inset', el('h2', '', '打招呼草稿与话术库'),
+    group('沟通模板', drafts, '上传文件名含「打招呼」或「话术」的文本文件，即可在这里预览。'),
+    hint('请核对事实和沟通对象，再亲自到原站发送。'));
+  $('#materials').replaceChildren(pageTitle('materials', pill(tiers[meta.workflow_tier])),
+    box('stack', factsCard(profile), resumes, greetings, reader));
 }
 
 let current = null;
