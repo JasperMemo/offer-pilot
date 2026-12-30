@@ -18,11 +18,9 @@ jobs:
         include:
           - os: windows-latest
             artifact: offer-pilot-windows-portable
-            sep: ";"
             noconsole: "--noconsole"
           - os: macos-latest
             artifact: offer-pilot-macos-portable
-            sep: ":"
             noconsole: "--windowed"
 
     steps:
@@ -43,32 +41,10 @@ jobs:
         run: python -m pip install --upgrade pyinstaller
 
       - name: Build --onedir portable bundle
-        run: |
-          pyinstaller --onedir ${{ matrix.noconsole }} --name OfferPilot \
-            --paths . \
-            --collect-submodules core \
-            --collect-submodules collectors \
-            --collect-submodules dashboard \
-            --add-data "dashboard/static${{ matrix.sep }}dashboard/static" \
-            --add-data "integrations${{ matrix.sep }}integrations" \
-            scripts/launcher_gui.py
+        run: python -B -c "import os, subprocess, sys; sep = os.pathsep; cmd = [sys.executable, '-m', 'PyInstaller', '--onedir', '${{ matrix.noconsole }}', '--name', 'OfferPilot', '--paths', '.', '--collect-submodules', 'core', '--collect-submodules', 'collectors', '--collect-submodules', 'dashboard', '--add-data', f'dashboard/static{sep}dashboard/static', '--add-data', f'integrations{sep}integrations', 'scripts/launcher_gui.py']; subprocess.run(cmd, check=True)"
 
       - name: Verify bundled binary & assets
-        run: |
-          python -B -c "
-          import pathlib, sys
-          if sys.platform == 'win32':
-              exe = pathlib.Path('dist/OfferPilot/OfferPilot.exe')
-              html = pathlib.Path('dist/OfferPilot/_internal/dashboard/static/index.html')
-          else:
-              exe = pathlib.Path('dist/OfferPilot.app/Contents/MacOS/OfferPilot')
-              html = pathlib.Path('dist/OfferPilot.app/Contents/Frameworks/dashboard/static/index.html')
-          assert exe.is_file(), f'Missing binary: {exe}'
-          if not html.is_file():
-              alt = list(pathlib.Path('dist').rglob('dashboard/static/index.html'))
-              assert alt, 'Missing bundled dashboard/static/index.html'
-          print('Smoke check OK:', exe)
-          "
+        run: python -B -c "import pathlib, sys; exe = pathlib.Path('dist/OfferPilot/OfferPilot.exe' if sys.platform == 'win32' else 'dist/OfferPilot.app/Contents/MacOS/OfferPilot'); assert exe.is_file(), f'Missing binary: {exe}'; html = list(pathlib.Path('dist').rglob('dashboard/static/index.html')); assert html, 'Missing bundled dashboard/static/index.html'; print('Smoke check OK:', exe, html[0])"
 
       - name: Archive portable bundle (Windows)
         if: runner.os == 'Windows'

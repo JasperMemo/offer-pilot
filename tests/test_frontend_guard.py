@@ -34,8 +34,25 @@ class FrontendGuardAndCliWiringTests(unittest.TestCase):
         self.assertNotRegex(html, r"(?i)<style\b")
         self.assertNotRegex(html, r"(?i)\son[a-z]+\s*=")
 
+        allowed_text = {".html", ".css", ".js", ".svg"}
+        allowed_binary = {".png", ".ico"}
         for path in sorted(STATIC_DIR.iterdir()):
             if not path.is_file():
+                continue
+            suffix = path.suffix.lower()
+            self.assertIn(
+                suffix,
+                allowed_text | allowed_binary,
+                f"Unexpected static asset type: {path.name}",
+            )
+            if suffix in allowed_binary:
+                raw = path.read_bytes()
+                self.assertGreater(len(raw), 0, f"Empty binary static asset: {path.name}")
+                if suffix == ".png":
+                    self.assertTrue(
+                        raw.startswith(b"\x89PNG\r\n\x1a\n"),
+                        f"Invalid PNG header in {path.name}",
+                    )
                 continue
             src = path.read_text(encoding="utf-8")
             # Zero external URLs except SVG XML namespace
@@ -96,6 +113,14 @@ class FrontendGuardAndCliWiringTests(unittest.TestCase):
                     js_resp.read()
                     self.assertEqual(js_resp.status, 200)
                     self.assertIn("text/javascript", js_resp.getheader("Content-Type", ""))
+
+                    if (STATIC_DIR / "favicon.png").is_file():
+                        conn.request("GET", "/favicon.png", headers={"Host": host})
+                        png_resp = conn.getresponse()
+                        png_bytes = png_resp.read()
+                        self.assertEqual(png_resp.status, 200)
+                        self.assertIn("image/png", png_resp.getheader("Content-Type", ""))
+                        self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
                 finally:
                     conn.close()
             finally:

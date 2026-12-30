@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import secrets
+import socket
 import sqlite3
 import ssl
 import stat
@@ -50,6 +51,7 @@ STATIC_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
     ".ico": "image/x-icon",
 }
 
@@ -744,6 +746,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 or len(length) > 10 or not 0 < int(length) <= max_body):
             raise CoreError("invalid_length", "请求体大小无效", status_code=413)
         data = self.rfile.read(int(length))
+        self._body_consumed = True
         _require(len(data) == int(length))
         return _object(json.loads(data.decode("utf-8")))
 
@@ -770,8 +773,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
 
     def parse_request(self) -> bool:
         # Guard all methods, including those rejected by BaseHTTPRequestHandler.
+        self._body_consumed = True
         if not super().parse_request():
             return False
+        self._body_consumed = self.command != "POST"
         try:
             host = self._unique("Host")
             if host not in self.server.hosts:
@@ -815,6 +820,25 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         except (OSError, sqlite3.Error, RuntimeError):
             self._json(CoreError("storage_unavailable", "工作区或资源不可用").to_dict(), 503)
+
+    def finish(self) -> None:
+        # Flush the response and gracefully half-close/drain short unread bodies so
+        # Windows does not emit TCP RST (WinError 10053) when rejecting POST guards.
+        if not getattr(self, "_body_consumed", True):
+            try:
+                if not self.wfile.closed:
+                    self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.05)
+                drained = 0
+                while drained < 65536:
+                    chunk = self.connection.recv(4096)
+                    if not chunk:
+                        break
+                    drained += len(chunk)
+            except OSError:
+                pass
+        super().finish()
 
     do_GET = do_HEAD = do_POST = _handle
 

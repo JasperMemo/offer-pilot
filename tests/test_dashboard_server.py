@@ -136,6 +136,16 @@ class DashboardTests(unittest.TestCase):
         (self.static / "favicon.svg").write_text("<svg/>", encoding="utf-8")
         self.assertEqual(self.request("/favicon.svg?v=2"), "<svg/>")
         self.assertEqual(self.response_headers.get_content_type(), "image/svg+xml")
+        (self.static / "favicon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        try:
+            conn.request("GET", "/favicon.png", headers={"Host": self.host})
+            png_res = conn.getresponse()
+            self.assertEqual(png_res.status, 200)
+            self.assertEqual(png_res.headers.get_content_type(), "image/png")
+            self.assertEqual(png_res.read(), b"\x89PNG\r\n\x1a\n")
+        finally:
+            conn.close()
         for host in (self.host, f"localhost:{self.server.server_port}"):
             expected = hmac.new(
                 self.server.token.encode(), f"browser:{self.server.instance}:{host}".encode(), "sha256"
